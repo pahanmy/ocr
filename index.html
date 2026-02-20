@@ -290,14 +290,24 @@
             renderDocuments(searchInput.value);
         }
 
+        // Fungsi bantuan untuk elak ralat jika carian ada simbol khas
+        function escapeRegExp(string) {
+            return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
         // Render senarai dokumen berdasarkan carian
         function renderDocuments(searchQuery = "") {
             documentList.innerHTML = '';
             const query = searchQuery.toLowerCase().trim();
 
             const filteredDocs = documentsDB.filter(doc => {
+                if (!query) return true;
                 const nameMatch = doc.name.toLowerCase().includes(query);
-                const textMatch = doc.textContent.toLowerCase().includes(query);
+                
+                // Bersihkan teks (buang 'enter'/baris baru yang pelik dari PDF supaya carian frasa panjang berjaya)
+                const cleanText = doc.textContent.replace(/\s+/g, ' ').toLowerCase();
+                const textMatch = cleanText.includes(query);
+                
                 return nameMatch || textMatch;
             });
 
@@ -332,17 +342,37 @@
                     statusHtml = `<span class="text-red-600 text-xs font-medium bg-red-50 px-2 py-1 rounded border border-red-100">Ralat OCR</span>`;
                 }
 
-                // Serlahan Teks (Text Highlight) jika ada carian
-                let snippet = doc.textContent.substring(0, 150) + (doc.textContent.length > 150 ? '...' : '');
-                if (query && doc.textContent.toLowerCase().includes(query)) {
-                    const idx = doc.textContent.toLowerCase().indexOf(query);
-                    const start = Math.max(0, idx - 40);
-                    const end = Math.min(doc.textContent.length, idx + query.length + 40);
-                    snippet = "..." + doc.textContent.substring(start, end) + "...";
+                // Logik Carian & Serlahan Teks (Highlight) yang dipertingkat
+                let snippet = "";
+                let matchCount = 0;
+                // Bersihkan teks asal untuk dipaparkan dengan cantik
+                const cleanOriginalText = doc.textContent.replace(/\s+/g, ' '); 
+
+                if (query) {
+                    const safeQuery = escapeRegExp(query);
+                    const regex = new RegExp(`(${safeQuery})`, 'gi');
                     
-                    // Highlight kata kunci (regex case insensitive)
-                    const regex = new RegExp(`(${query})`, 'gi');
-                    snippet = snippet.replace(regex, '<mark class="bg-yellow-200 text-yellow-900 rounded px-1 font-semibold">$1</mark>');
+                    if (cleanOriginalText.toLowerCase().includes(query)) {
+                        // Kira berapa kali perkataan dijumpai dalam dokumen
+                        const matches = cleanOriginalText.match(regex);
+                        matchCount = matches ? matches.length : 0;
+
+                        // Buat snippet (potongan ayat) di kawasan perkataan dijumpai
+                        const idx = cleanOriginalText.toLowerCase().indexOf(query);
+                        const start = Math.max(0, idx - 60);
+                        const end = Math.min(cleanOriginalText.length, idx + query.length + 60);
+                        
+                        let rawSnippet = cleanOriginalText.substring(start, end);
+                        if (start > 0) rawSnippet = "..." + rawSnippet;
+                        if (end < cleanOriginalText.length) rawSnippet = rawSnippet + "...";
+
+                        // Serlahkan (Highlight) teks
+                        snippet = rawSnippet.replace(regex, '<mark class="bg-yellow-200 text-yellow-900 rounded px-1 font-semibold">$1</mark>');
+                    } else if (doc.name.toLowerCase().includes(query)) {
+                        snippet = "Carian sepadan pada nama fail.";
+                    }
+                } else {
+                    snippet = cleanOriginalText.substring(0, 150) + (cleanOriginalText.length > 150 ? '...' : '');
                 }
 
                 docEl.innerHTML = `
@@ -354,7 +384,10 @@
                                 </svg>
                             </div>
                             <div>
-                                <h3 class="font-semibold text-gray-800 text-sm truncate max-w-[200px] sm:max-w-xs md:max-w-md cursor-pointer hover:text-blue-600" onclick="openModal('${doc.id}')" title="${doc.name}">${doc.name}</h3>
+                                <h3 class="font-semibold text-gray-800 text-sm truncate max-w-[200px] sm:max-w-xs md:max-w-md cursor-pointer hover:text-blue-600 flex items-center gap-2" onclick="openModal('${doc.id}')" title="${doc.name}">
+                                    ${doc.name}
+                                    ${matchCount > 0 ? `<span class="bg-yellow-100 text-yellow-800 text-[10px] px-2 py-0.5 rounded-full font-bold shadow-sm">${matchCount} padanan</span>` : ''}
+                                </h3>
                                 <div class="flex items-center gap-1 text-xs text-gray-500 mt-1">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
